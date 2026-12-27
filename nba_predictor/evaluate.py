@@ -43,3 +43,21 @@ def score(d, pred, seasons, scale=7.5):
     f = d.f.loc[pred.index]
     k = f.season.isin(seasons)
     return metrics(f[k], pred.margin_pred[k].to_numpy(), pred.total_pred[k].to_numpy(), scale)
+
+
+def scoring_shift(dates, error, half_life=50, prior=60):
+    """How far league scoring is running above predictions, as known on the morning of each date.
+
+    dates must be sorted; error is actual minus predicted total points, or NaN if not played yet.
+    half_life and prior are in games; prior pulls the estimate toward no shift.
+    """
+    out = np.zeros(len(dates))
+    s = n = 0.0
+    x = pd.DataFrame({"date": np.asarray(dates), "e": np.asarray(error, float)})
+    for _, idx in x.groupby("date", sort=True).indices.items():
+        out[idx] = s / (n + prior)
+        e = x.e.to_numpy()[idx]
+        e = e[np.isfinite(e)]
+        fade = 0.5 ** (len(e) / half_life)
+        s, n = s * fade + e.sum(), n * fade + len(e)
+    return out

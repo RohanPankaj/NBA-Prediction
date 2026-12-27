@@ -81,19 +81,19 @@ class Team:
         self.elo, self.off, self.dfn = 1500.0, 0.0, 0.0  # off/dfn: opponent-adjusted points per 100
         self.margins, self.wins = deque(maxlen=82), deque(maxlen=20)
         self.dates = deque(maxlen=12)
-        self.loc, self.tz, self.streak_home, self.season_games = None, 0, 0, 0
+        self.loc, self.tz, self.season_games = None, 0, 0
         self.vol = 13.0
         self.roster = {}  # player_id -> unavailable at the latest game
 
 
 class Player:
-    __slots__ = ("min", "rate", "box", "pm", "poss", "rapm", "last", "games", "team", "season_min", "name", "usage", "recent_min")
+    __slots__ = ("min", "rate", "box", "pm", "poss", "rapm", "last", "games", "team", "starts", "name", "usage", "recent_min")
 
     def __init__(self, name):
         self.name, self.min, self.recent_min = name, 0.0, 0.0
         self.box = self.pm = self.rapm = self.usage = 0.0
         self.poss = 0.0  # decayed evidence behind box and pm, in minutes
-        self.last, self.games, self.team, self.season_min = None, 0, None, 0.0
+        self.last, self.games, self.team, self.starts = None, 0, None, 0.0
 
 
 class PlayerRegression:
@@ -154,6 +154,10 @@ EVIDENCE_DECAY = 0.985
 REG_LAMBDA = 12.0  # ridge penalty of the game-level player regression
 REG_HALF_LIFE = 600.0  # days
 REG_PRIOR = 0.3  # points of margin per point of box value, used as the regression's prior
+# expected minutes once the starters are known: weights of a constant, usual minutes, starting, usual share of starts,
+# the difference of those two, that difference times usual minutes, and the usual minutes of regular starters benched.
+# Fitted on seasons before 2022-23 (experiments/starters.py).
+STARTER_RULE = (-1.475, 0.991, 4.634, -1.723, 6.357, 0.054, 0.0255)
 LINEUP_K = 9  # players kept per side for the lineup models
 LINEUP_DIM = 8
 
@@ -173,6 +177,10 @@ class Replay:
         self.rows, self.lineups = [], []
         self.hca = 2.5
         self.reg = PlayerRegression()
+        self.minutes = {}  # (game_id, team) -> {player_id: expected minutes}, from a minutes model
+        self.game_id = None
+        self.starters = {}  # team -> ids of the announced starters, for upcoming games
+        self.use_starters = False  # also use the real starters of past games
 
     def team(self, code):
         if code not in self.teams:
@@ -187,9 +195,7 @@ class Replay:
             t.off *= CARRY
             t.dfn *= CARRY
             t.season_games = 0
-            t.streak_home = 0
         for p in self.players.values():
-            p.season_min *= 0.0
             p.poss *= 0.7
             p.rapm *= 0.85
 
@@ -209,7 +215,7 @@ class Replay:
             pool = [(pid, not out) for pid, out in t.roster.items()]
             if listing is None and code in self.report:
                 ruled_out = {pid for pid, chance in self.report[code].items() if chance > 0.5}
-                pool = [(pid, pid not in ruled_out) for pid in t.roster]
+                pool = [(pid, pid not in ruled_out) for pid in {**t.roster, **dict.fromkeys(self.starters.get(code, ()))}]
         else:
             pool = [(p["player_id"], p["active"]) for p in listing]
         if not pool:
@@ -227,6 +233,12 @@ class Replay:
             rec = (0.5 * p.min + 0.5 * p.recent_min, w * p.box + (1 - w) * REPL_BOX, w * p.pm - (1 - w) * 1.0,
                    p.rapm, p.usage, min(days, 60) / 30, *(self.reg.value(pid) or (REPL_BOX * REG_PRIOR, 0.0)))
             (avail if active else out).append(rec + ((pid,) if active else (days,)))
+        starters = self.starters.get(code) if listing is None else {p["player_id"] for p in listing if p["starter"]} if self.use_starters else None
+        if starters:
+            avail = self.with_starters(avail, starters)
+        given = self.minutes.get((self.game_id, code))
+        if given:
+            avail = [(given.get(r[8], r[0]), *r[1:]) for r in avail]
         avail.sort(reverse=True)
         a = np.array(avail[:13]) if avail else np.zeros((0, 9))
         raw = a[:, 0].sum() if len(a) else 0.0
@@ -251,6 +263,16 @@ class Replay:
         k[: len(order)] = np.column_stack([m, a[:, 1:8]])[order]
         self.on_lineup([(int(a[i, 8]), m[i]) for i in np.argsort(-m)], date)
         return f, k
+
+    def with_starters(self, avail, starters):
+        """Move expected minutes toward the players announced as starters."""
+        start = np.array([r[8] in starters for r in avail], float)
+        usual = np.array([self.players[r[8]].starts if r[8] in self.players else 0.0 for r in avail])
+        m = np.array([r[0] for r in avail])
+        benched = usual * m * (1 - start)
+        new = start - usual
+        x = np.stack([np.ones(len(m)), m, start, usual, new, new * m, benched.sum() - benched])
+        return [(max(v, 0.0), *r[1:]) for v, r in zip(np.array(STARTER_RULE) @ x, avail)]
 
     def on_lineup(self, expected, date):
         """Hook for replays that need the expected (player_id, minutes) list itself."""
@@ -280,6 +302,7 @@ class Replay:
 
     def add(self, g, listing):
         date, h, a = g["date"], g["home"], g["away"]
+        self.game_id = g["game_id"]
         neutral = g["neutral"]
         venue = ARENAS["ORL"] if neutral == "bubble" else ARENAS[h]
         fh, fa = self.side(h, date, True, neutral, venue), self.side(a, date, False, neutral, venue)
@@ -408,6 +431,7 @@ class Replay:
                 q.usage = use if q.games == 0 else q.usage + 0.08 * (use - q.usage)
                 q.min = m if q.games == 0 else q.min + 0.08 * (m - q.min)
                 q.recent_min = m if q.games == 0 else q.recent_min + 0.3 * (m - q.recent_min)
+                q.starts += 0.16 * (bool(p.get("starter")) - q.starts)
                 q.games += 1
                 q.last, q.team = g["date"], code
 
@@ -425,7 +449,7 @@ def mark_neutral(games):
     return games
 
 
-def build(games, teams, players, availability="known", report=None, replay=Replay):
+def build(games, teams, players, availability="known", report=None, replay=Replay, minutes=None, starters=None):
     """Return (features, lineups). Games without a score are treated as upcoming."""
     games = mark_neutral(games.sort_values(["date", "game_id"], ignore_index=True))
     if "refs" not in games:
@@ -436,6 +460,11 @@ def build(games, teams, players, availability="known", report=None, replay=Repla
     for r in players.to_dict("records"):
         ls[r["game_id"]][r["team"]].append(r)
     rp = replay(availability, report)
+    rp.minutes = minutes or {}
+    if starters == "actual":
+        rp.use_starters = True
+    else:
+        rp.starters = starters or {}
     for _, day in games.groupby("date", sort=True):
         recs = day.to_dict("records")
         if recs[0]["season"] != rp.season:

@@ -12,7 +12,7 @@ from scipy.optimize import nnls
 
 from experiments.common import TEST, VALID, load
 from nba_predictor import original, parse
-from nba_predictor.evaluate import fit_scale, metrics, score, walk_forward
+from nba_predictor.evaluate import fit_scale, score, walk_forward
 from nba_predictor.fetch import RAW
 from nba_predictor.models import MODELS
 

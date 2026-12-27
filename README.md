@@ -18,7 +18,8 @@ The first run downloads every box score since 2019-20 and takes a while, because
 it can be read. Later runs only fetch new games. Data is cached in `raw/`, which is not committed.
 
 Absences are read from the NBA's official injury report. Teams that have not submitted one yet are assumed to be
-missing whoever was inactive last game. To set a team's absences by hand:
+missing whoever was inactive last game. Once a team's starting lineup is confirmed, about 30 minutes before tip-off,
+its starters are used and its inactive list is added to the absences, so run it again close to tip-off. To set a team's absences by hand:
 
 ```
 python -m nba_predictor.predict --injuries injuries.json   # {"DEN": ["Nikola Jokic"], "MIA": []}
@@ -30,6 +31,7 @@ python -m nba_predictor.predict --injuries injuries.json   # {"DEN": ["Nikola Jo
 | --- | --- |
 | `nba_predictor/fetch.py` | Downloads box scores, the schedule and odds from cdn.nba.com |
 | `nba_predictor/injuries.py` | Reads the official injury report |
+| `nba_predictor/lineups.py` | Reads the confirmed starting lineups |
 | `nba_predictor/parse.py` | Turns them, and the 2009-2021 team logs in `data/`, into tables |
 | `nba_predictor/features.py` | Replays every game in date order to build features known before tip-off |
 | `nba_predictor/dataset.py` | Model inputs and the factor groups |
@@ -37,7 +39,10 @@ python -m nba_predictor.predict --injuries injuries.json   # {"DEN": ["Nikola Jo
 | `nba_predictor/players.py` | Player nodes and teammate links for the player-level models |
 | `nba_predictor/player_models.py` | Models that see only the expected players, including a graph network |
 | `nba_predictor/predict.py` | Trains the final blend and predicts a day's games |
-| `experiments/` | Factor study and walk-forward model comparison |
+| `nba_predictor/league_graph.py` | A graph network over the whole league: players linked to teams, teams linked by past games |
+| `nba_predictor/stints.py`, `chemistry.py` | Who was on the floor together, from play-by-play, and ratings built on it |
+| `nba_predictor/coaches.py` | Head coaches since 2019-20 |
+| `experiments/` | Factor study, walk-forward model comparison and other tests |
 
 To rerun the experiments:
 
@@ -49,6 +54,27 @@ python -m experiments.compare_models
 python -m experiments.availability
 python -m experiments.prepare_players
 python -m experiments.compare_players
+python -m experiments.minutes            # who plays, and for how long
+python -m experiments.better_minutes
+python -m experiments.scoring_shift
+python -m experiments.league             # league-wide graph network
+python -m experiments.extra_factors      # form, streaks, motivation, shot quality and more
+python -m experiments.clean_data         # leaving out or capping unusual training games
+python -m experiments.starters
+python -m experiments.losses
+python -m experiments.crowds             # attendance as a stand-in for ticket sales
+```
+
+These need extra data. The first two need a file of past lines (see the top of `betting_lines.py`), the next two need
+play-by-play, which `python -m nba_predictor.stints` reads slowly, and the last needs past injury reports, from
+`python -m experiments.questionable download`:
+
+```
+python -m experiments.betting_lines
+python -m experiments.confidence
+python -m experiments.substitutions
+python -m experiments.chemistry_check
+python -m experiments.questionable
 ```
 
 Run the tests with `python -m pytest`. They check that no feature can see a game's own result or anything after it.

@@ -30,6 +30,18 @@ def run(job):
     return name, walk_forward(d, MODELS[name], [season])
 
 
+def morning_players(season):
+    """Player ridge for one season when last game's absences are assumed to repeat."""
+    from experiments.compare_players import load_players
+    from nba_predictor.player_models import PLAYER_MODELS, PlayerData
+    known, last = load_players(), load_players("last")
+    new = (known.f.season == season).to_numpy()
+    f = pd.concat([known.f[~new], last.f[new]]).loc[known.f.index]
+    d = PlayerData(f, np.where(new[:, None, None, None], last.nodes, known.nodes), known.edges)
+    p = walk_forward(d, PLAYER_MODELS["Player stats, ridge"], [season], 2019)
+    return p.set_index(f.game_id[p.index])
+
+
 def main():
     d, tip = load(), pd.read_parquet(RAW / "predictions_known.parquet")
     f = d.f.loc[tip.index]
