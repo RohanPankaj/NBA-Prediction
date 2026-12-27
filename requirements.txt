@@ -1,0 +1,17 @@
+nba_api
+requests
+pdfplumber
+numpy
+pandas
+pyarrow
+scipy
+scikit-learn
+lightgbm
+xgboost
+# only for experiments/ (comparing model types)
+catboost
+torch
+tabm
+rtdl_num_embeddings
+# tests
+pytest

@@ -1,0 +1,15 @@
+{
+ "margin": {
+  "Ridge regression": 0.446,
+  "LightGBM": 0.06,
+  "Player stats, ridge": 0.599
+ },
+ "total": {
+  "Ridge regression": 0.467,
+  "LightGBM": 0.237,
+  "Player stats, ridge": 0.296
+ },
+ "scale": 7.59,
+ "player_scale": 7.036,
+ "total_mean": 226.88
+}
