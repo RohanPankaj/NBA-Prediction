@@ -13,5 +13,6 @@ catboost
 torch
 tabm
 rtdl_num_embeddings
+statsmodels
 # tests
 pytest

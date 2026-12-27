@@ -20,6 +20,7 @@ import pandas as pd
 from scipy.special import expit
 
 from . import features, fetch, injuries, parse
+from .evaluate import scoring_shift
 from .models import MODELS, PLAYER_ERA, Data
 from .player_models import PLAYER_MODELS, PlayerData
 from .players import build_players
@@ -94,19 +95,26 @@ def predict(date, absences=None):
     d = Data.make(f, teams, lineups)
     te = f.game_id.isin(todo.game_id).to_numpy()
     tr = f.margin.notna().to_numpy()
-    margin, total = np.zeros(te.sum()), np.full(te.sum(), BLEND["total_mean"])
-    each = {}
     recent = (f.season >= PLAYER_ERA).to_numpy()
     graph = PlayerData(f[recent].reset_index(drop=True), nodes[recent], edges[recent])
-    for name in sorted({*BLEND["margin"], *BLEND["total"]}):
+
+    def run(name, fit, on):
         if name in PLAYER_MODELS:
-            m, t = PLAYER_MODELS[name](graph, tr[recent], te[recent])
-            player_margin, player_total = m, t
-        else:
-            m, t = MODELS[name](d, tr, te)
-        each[name] = m
-        margin += BLEND["margin"].get(name, 0) * m
-        total += BLEND["total"].get(name, 0) * (t - BLEND["total_mean"])
+            return PLAYER_MODELS[name](graph, fit[recent], on[recent])
+        return MODELS[name](d, fit, on)
+
+    each = {n: run(n, tr, te)[0] for n in BLEND["margin"]}
+    margin = sum(w * each[n] for n, w in BLEND["margin"].items())
+    # Totals come from models trained on earlier seasons, moved by how far this season has run above or below them.
+    season = (f.season == todo.season.iloc[0]).to_numpy()
+    totals = {n: run(n, tr & ~season, season)[1] for n in BLEND["total"]}
+    blended = BLEND["total_mean"] + sum(w * (totals[n] - BLEND["total_mean"]) for n, w in BLEND["total"].items())
+
+    def shifted(t):
+        return (t + scoring_shift(f.date[season], f.total[season] - t))[te[season]]
+
+    player = next(n for n in BLEND["margin"] if n in PLAYER_MODELS)
+    total, player_margin, player_total = shifted(blended), each[player], shifted(totals[player])
     lines = market_lines()
     tip = todo.set_index("game_id").tipoff_utc
     roster = features.build.replay.teams

@@ -90,7 +90,7 @@ class PlayerReplay(Replay):
             e[2] *= 0.7
 
 
-def build_players(games, teams, players, availability="known", report=None):
+def build_players(games, teams, players, availability="known", report=None, minutes=None):
     """Return (features, lineups, nodes, edges), all aligned by row."""
-    f, lineups = build(games, teams, players, availability, report, PlayerReplay)
+    f, lineups = build(games, teams, players, availability, report, PlayerReplay, minutes)
     return f, lineups, np.stack(build.replay.nodes), np.stack(build.replay.edges)

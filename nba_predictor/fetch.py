@@ -19,7 +19,7 @@ RAW = Path(__file__).resolve().parent.parent / "raw"
 FIRST_SEASON = 2019  # earliest season the live feed covers
 WORKERS = 3
 MIN_INTERVAL = 0.2  # seconds between requests; the CDN blocks clients that go much faster
-BATCH, BATCH_PAUSE = 1000, 60  # and wants a breather now and then
+BATCH, BATCH_PAUSE = 500, 60  # and wants a breather now and then
 
 _session = requests.Session()
 _session.headers.update(NBALiveHTTP.headers)

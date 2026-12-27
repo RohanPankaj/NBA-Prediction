@@ -37,7 +37,10 @@ python -m nba_predictor.predict --injuries injuries.json   # {"DEN": ["Nikola Jo
 | `nba_predictor/players.py` | Player nodes and teammate links for the player-level models |
 | `nba_predictor/player_models.py` | Models that see only the expected players, including a graph network |
 | `nba_predictor/predict.py` | Trains the final blend and predicts a day's games |
-| `experiments/` | Factor study and walk-forward model comparison |
+| `nba_predictor/league_graph.py` | A graph network over the whole league: players linked to teams, teams linked by past games |
+| `nba_predictor/stints.py`, `chemistry.py` | Who was on the floor together, from play-by-play, and ratings built on it |
+| `nba_predictor/coaches.py` | Head coaches since 2019-20 |
+| `experiments/` | Factor study, walk-forward model comparison and other tests |
 
 To rerun the experiments:
 
@@ -49,6 +52,19 @@ python -m experiments.compare_models
 python -m experiments.availability
 python -m experiments.prepare_players
 python -m experiments.compare_players
+python -m experiments.minutes            # who plays, and for how long
+python -m experiments.better_minutes
+python -m experiments.scoring_shift
+python -m experiments.league             # league-wide graph network
+```
+
+These need extra data. `betting_lines` needs a file of past lines (see its first lines), and the other two need
+play-by-play, which `python -m nba_predictor.stints` reads slowly:
+
+```
+python -m experiments.betting_lines
+python -m experiments.substitutions
+python -m experiments.chemistry_check
 ```
 
 Run the tests with `python -m pytest`. They check that no feature can see a game's own result or anything after it.

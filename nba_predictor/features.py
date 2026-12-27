@@ -173,6 +173,8 @@ class Replay:
         self.rows, self.lineups = [], []
         self.hca = 2.5
         self.reg = PlayerRegression()
+        self.minutes = {}  # (game_id, team) -> {player_id: expected minutes}, from a minutes model
+        self.game_id = None
 
     def team(self, code):
         if code not in self.teams:
@@ -227,6 +229,9 @@ class Replay:
             rec = (0.5 * p.min + 0.5 * p.recent_min, w * p.box + (1 - w) * REPL_BOX, w * p.pm - (1 - w) * 1.0,
                    p.rapm, p.usage, min(days, 60) / 30, *(self.reg.value(pid) or (REPL_BOX * REG_PRIOR, 0.0)))
             (avail if active else out).append(rec + ((pid,) if active else (days,)))
+        given = self.minutes.get((self.game_id, code))
+        if given:
+            avail = [(given.get(r[8], r[0]), *r[1:]) for r in avail]
         avail.sort(reverse=True)
         a = np.array(avail[:13]) if avail else np.zeros((0, 9))
         raw = a[:, 0].sum() if len(a) else 0.0
@@ -280,6 +285,7 @@ class Replay:
 
     def add(self, g, listing):
         date, h, a = g["date"], g["home"], g["away"]
+        self.game_id = g["game_id"]
         neutral = g["neutral"]
         venue = ARENAS["ORL"] if neutral == "bubble" else ARENAS[h]
         fh, fa = self.side(h, date, True, neutral, venue), self.side(a, date, False, neutral, venue)
@@ -425,7 +431,7 @@ def mark_neutral(games):
     return games
 
 
-def build(games, teams, players, availability="known", report=None, replay=Replay):
+def build(games, teams, players, availability="known", report=None, replay=Replay, minutes=None):
     """Return (features, lineups). Games without a score are treated as upcoming."""
     games = mark_neutral(games.sort_values(["date", "game_id"], ignore_index=True))
     if "refs" not in games:
@@ -436,6 +442,7 @@ def build(games, teams, players, availability="known", report=None, replay=Repla
     for r in players.to_dict("records"):
         ls[r["game_id"]][r["team"]].append(r)
     rp = replay(availability, report)
+    rp.minutes = minutes or {}
     for _, day in games.groupby("date", sort=True):
         recs = day.to_dict("records")
         if recs[0]["season"] != rp.season:
