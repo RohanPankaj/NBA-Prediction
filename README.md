@@ -43,6 +43,7 @@ python -m nba_predictor.predict --injuries injuries.json   # {"DEN": ["Nikola Jo
 | `nba_predictor/league_graph.py` | A graph network over the whole league: players linked to teams, teams linked by past games |
 | `nba_predictor/stints.py`, `chemistry.py` | Who was on the floor together, from play-by-play, and ratings built on it |
 | `nba_predictor/coaches.py` | Head coaches since 2019-20 |
+| `nba_predictor/tracking.py` | Slowly downloads tracking stats (shot types, drives, touches, passing, speed, hustle) from stats.nba.com, for private use on a home computer |
 | `experiments/` | Factor study, walk-forward model comparison and other tests |
 
 To rerun the experiments:
