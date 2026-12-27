@@ -80,3 +80,20 @@ def test_ruling_out_a_player_lowers_the_lineup():
         return f[f.date == day].h_out_min.iloc[0]
 
     assert out_minutes({home: {best: 1.0}}) > out_minutes({home: {}}) == 0
+
+
+def test_player_graph_ignores_own_result_and_links_teammates_symmetrically():
+    from nba_predictor.players import build_players
+
+    games, teams, players = fake_season()
+    day = games.date.unique()[55]
+    f, _, nodes, edges = build_players(games, teams, players)
+    ids = set(games.game_id[games.date >= day])
+    p = players.copy()
+    p.loc[p.game_id.isin(ids), ["pts", "fga", "pm"]] = [40, 30, 25]
+    _, _, nodes2, edges2 = build_players(games, teams, p)
+    k = (f.date == day).to_numpy()
+    np.testing.assert_array_equal(nodes[k], nodes2[k])
+    np.testing.assert_array_equal(edges[k], edges2[k])
+    assert edges[k].any()
+    np.testing.assert_array_equal(edges, edges.swapaxes(2, 3))

@@ -1,5 +1,6 @@
 nba_api
 requests
+pdfplumber
 numpy
 pandas
 pyarrow

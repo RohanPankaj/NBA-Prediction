@@ -219,16 +219,16 @@ class Replay:
             p = self.players.get(pid)
             if p is None or p.games == 0:
                 if active:
-                    avail.append((3.0, REPL_BOX, -1.0, 0.0, 0.0, 0.0, REPL_BOX * REG_PRIOR, 0.0))
+                    avail.append((3.0, REPL_BOX, -1.0, 0.0, 0.0, 0.0, REPL_BOX * REG_PRIOR, 0.0, pid))
                 continue
             days = (date - p.last).days
             # evidence-weighted shrinkage toward replacement level
             w = p.poss / (p.poss + SHRINK_MIN)
             rec = (0.5 * p.min + 0.5 * p.recent_min, w * p.box + (1 - w) * REPL_BOX, w * p.pm - (1 - w) * 1.0,
                    p.rapm, p.usage, min(days, 60) / 30, *(self.reg.value(pid) or (REPL_BOX * REG_PRIOR, 0.0)))
-            (avail if active else out).append(rec + (days,) if not active else rec)
+            (avail if active else out).append(rec + ((pid,) if active else (days,)))
         avail.sort(reverse=True)
-        a = np.array(avail[:13]) if avail else np.zeros((0, 8))
+        a = np.array(avail[:13]) if avail else np.zeros((0, 9))
         raw = a[:, 0].sum() if len(a) else 0.0
         if raw < 1:
             return None
@@ -248,8 +248,12 @@ class Replay:
         }
         k = np.zeros((LINEUP_K, LINEUP_DIM), np.float32)
         order = np.argsort(-m)[:LINEUP_K]
-        k[: len(order)] = np.column_stack([m, a[:, 1:]])[order]
+        k[: len(order)] = np.column_stack([m, a[:, 1:8]])[order]
+        self.on_lineup([(int(a[i, 8]), m[i]) for i in np.argsort(-m)], date)
         return f, k
+
+    def on_lineup(self, expected, date):
+        """Hook for replays that need the expected (player_id, minutes) list itself."""
 
     def side(self, code, date, home, neutral, venue):
         t = self.team(code)
@@ -421,7 +425,7 @@ def mark_neutral(games):
     return games
 
 
-def build(games, teams, players, availability="known", report=None):
+def build(games, teams, players, availability="known", report=None, replay=Replay):
     """Return (features, lineups). Games without a score are treated as upcoming."""
     games = mark_neutral(games.sort_values(["date", "game_id"], ignore_index=True))
     if "refs" not in games:
@@ -431,7 +435,7 @@ def build(games, teams, players, availability="known", report=None):
         ts[r["game_id"]][r["team"]] = r
     for r in players.to_dict("records"):
         ls[r["game_id"]][r["team"]].append(r)
-    rp = Replay(availability, report)
+    rp = replay(availability, report)
     for _, day in games.groupby("date", sort=True):
         recs = day.to_dict("records")
         if recs[0]["season"] != rp.season:

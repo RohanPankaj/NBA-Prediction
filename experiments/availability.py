@@ -1,10 +1,8 @@
-"""What late lineup news is worth, and the blend used for daily predictions.
+"""What late lineup news is worth to the team-feature blend.
 
 "morning": the predicted season's features assume last game's absences repeat.
 "tip-off": they use the official inactive list. Training always uses the true lists.
 """
-import json
-import sys
 import warnings
 from multiprocessing import get_context
 
@@ -16,7 +14,6 @@ from experiments.compare_models import blend
 from nba_predictor.evaluate import fit_scale, score, walk_forward
 from nba_predictor.models import MODELS, Data
 from nba_predictor.fetch import RAW
-from nba_predictor.parse import ROOT
 
 NAMES = ["Ridge regression", "LightGBM", "XGBoost", "LSTM on recent games"]
 
@@ -47,9 +44,6 @@ def main():
     p, w = blend(d, tip, chosen, fit)
     s = fit_scale(p.margin_pred[f.season.isin(fit)].to_numpy(), f.margin[f.season.isin(fit)].to_numpy())
     mean = float(np.mean(np.column_stack([tip[n].total_pred for n in chosen])[f.season.isin(fit).to_numpy()]))
-    out = {t: {n: float(x) for n, x in w[t].items()} for t in w} | {"scale": round(s, 3), "total_mean": round(mean, 2)}
-    (ROOT / "nba_predictor" / "blend.json").write_text(json.dumps(out, indent=1) + "\n")
-    print(out)
     with get_context("spawn").Pool(4) as pool:
         res = pool.map(run, [(n, y) for n in chosen for y in TEST], chunksize=1)
     am = {n: pd.concat([p for m, p in res if m == n]) for n in chosen}

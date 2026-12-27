@@ -4,14 +4,14 @@
     python -m nba_predictor.predict --date 2026-12-28 --out-file predictions.json
     python -m nba_predictor.predict --injuries injuries.json
 
-``injuries.json`` maps team codes to players ruled out: {"DEN": ["Nikola Jokic"]}. A
-listed team uses that list alone. For other teams, whoever was inactive last game is
-assumed to be out again.
+Absences come from the NBA's official injury report (out or doubtful). For a team that
+is not on it yet, whoever was inactive last game is assumed to be out again.
+``injuries.json`` replaces the list for the teams it names: {"DEN": ["Nikola Jokic"]}.
 """
 import argparse
 import json
+import re
 import unicodedata
-import warnings
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -19,15 +19,18 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit
 
-from . import features, fetch, parse
-from .models import MODELS, Data
+from . import features, fetch, injuries, parse
+from .models import MODELS, PLAYER_ERA, Data
+from .player_models import PLAYER_MODELS, PlayerData
+from .players import build_players
 
 BLEND = json.loads((parse.ROOT / "nba_predictor" / "blend.json").read_text())
 
 
 def plain(name):
+    """Letters only, without accents or suffixes; the injury report runs words together."""
     name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
-    return " ".join(w for w in name.replace(".", "").replace("'", "").split() if w not in ("jr", "sr", "ii", "iii", "iv"))
+    return re.sub(r"(jr|sr|iii|ii|iv)$", "", re.sub(r"[^a-z]", "", name))
 
 
 def market_lines():
@@ -75,7 +78,7 @@ def match_injuries(listed, players):
     return report, unmatched
 
 
-def predict(date, injuries=None):
+def predict(date, absences=None):
     games, teams, players = parse.load()
     games = games[games.date < date]
     teams, players = teams[teams.game_id.isin(games.game_id)], players[players.game_id.isin(games.game_id)]
@@ -84,20 +87,26 @@ def predict(date, injuries=None):
         return []
     order = games.reset_index().set_index("game_id")["index"]
     players = players.assign(o=players.game_id.map(order)).sort_values("o", kind="stable")
-    report, unmatched = match_injuries(injuries or {}, players)
+    report, unmatched = match_injuries(absences or {}, players)
     if unmatched:
-        warnings.warn(f"Not matched to a player: {unmatched}")
-    f, lineups = features.build(pd.concat([games, todo.drop(columns="tipoff_utc")], ignore_index=True), teams, players, report=report)
+        print(f"on the report but without any NBA game for that team since 2019: {unmatched}")
+    f, lineups, nodes, edges = build_players(pd.concat([games, todo.drop(columns="tipoff_utc")], ignore_index=True), teams, players, report=report)
     d = Data.make(f, teams, lineups)
     te = f.game_id.isin(todo.game_id).to_numpy()
     tr = f.margin.notna().to_numpy()
     margin, total = np.zeros(te.sum()), np.full(te.sum(), BLEND["total_mean"])
     each = {}
-    for name in BLEND["margin"]:
-        m, t = MODELS[name](d, tr, te)
+    recent = (f.season >= PLAYER_ERA).to_numpy()
+    graph = PlayerData(f[recent].reset_index(drop=True), nodes[recent], edges[recent])
+    for name in sorted({*BLEND["margin"], *BLEND["total"]}):
+        if name in PLAYER_MODELS:
+            m, t = PLAYER_MODELS[name](graph, tr[recent], te[recent])
+            player_margin, player_total = m, t
+        else:
+            m, t = MODELS[name](d, tr, te)
         each[name] = m
-        margin += BLEND["margin"][name] * m
-        total += BLEND["total"][name] * (t - BLEND["total_mean"])
+        margin += BLEND["margin"].get(name, 0) * m
+        total += BLEND["total"].get(name, 0) * (t - BLEND["total_mean"])
     lines = market_lines()
     tip = todo.set_index("game_id").tipoff_utc
     roster = features.build.replay.teams
@@ -112,6 +121,11 @@ def predict(date, injuries=None):
             "game_id": g.game_id, "date": date, "tipoff_utc": tip[g.game_id], "home": g.home, "away": g.away,
             "home_score": round((total[i] + margin[i]) / 2, 1), "away_score": round((total[i] - margin[i]) / 2, 1),
             "home_win_probability": round(float(expit(margin[i] / BLEND["scale"])), 3),
+            "players_only": {
+                "home_score": round((player_total[i] + player_margin[i]) / 2, 1),
+                "away_score": round((player_total[i] - player_margin[i]) / 2, 1),
+                "home_win_probability": round(float(expit(player_margin[i] / BLEND["player_scale"])), 3),
+            },
             "margin_range_across_models": [round(float(min(m[i] for m in each.values())), 1), round(float(max(m[i] for m in each.values())), 1)],
             "assumed_out": {g.home: missing(g.home), g.away: missing(g.away)},
             **lines.get(g.game_id, {}),
@@ -122,20 +136,24 @@ def predict(date, injuries=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--date", default=datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d"))
-    ap.add_argument("--injuries", help="JSON file of players ruled out, by team")
+    ap.add_argument("--injuries", help="JSON file of players ruled out, by team, to use instead of the official report")
     ap.add_argument("--out-file")
     ap.add_argument("--no-sync", action="store_true", help="skip downloading new results first")
     a = ap.parse_args()
     if not a.no_sync:
         print("download:", fetch.sync())
-    injuries = None
+    published, absences, pending = injuries.official(a.date)
+    print(f"injury report: {published:%b %d %I:%M %p} ET, not submitted: {', '.join(pending) or 'none'}" if published
+          else "no official injury report found, assuming last game's absences repeat")
     if a.injuries:
         with open(a.injuries) as fh:
-            injuries = json.load(fh)
-    preds = predict(a.date, injuries)
+            absences |= json.load(fh)
+    preds = predict(a.date, absences)
     for p in preds:
         fav, prob = (p["home"], p["home_win_probability"]) if p["home_win_probability"] >= 0.5 else (p["away"], 1 - p["home_win_probability"])
         line = f"{p['away']} {p['away_score']:.0f} @ {p['home']} {p['home_score']:.0f}   {fav} {prob:.0%}"
+        solo = p["players_only"]["home_win_probability"]
+        line += f"   (players only: {fav} {solo if fav == p['home'] else 1 - solo:.0%})"
         if p.get("market_home_win") is not None:
             line += f"   (market: {p['home']} {p['market_home_win']:.0%})"
         print(line)
