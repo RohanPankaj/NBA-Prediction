@@ -2,7 +2,8 @@
 
 Predicts the score and win probability of NBA games from pregame information.
 
-The 2021 version of this project is on the [`original`](https://github.com/RohanPankaj/NBA-Prediction/tree/original) branch.
+The 2021 version of this project, with its notebooks and documentation, is on the
+[`original`](https://github.com/RohanPankaj/NBA-Prediction/tree/original) branch.
 Project page: https://www.rohanpankaj.com/projects/nba-predictions ·
 [YouTube playlist](https://www.youtube.com/playlist?list=PL5BXABxzb1dK7ZQWb4SFr4KqdYknh6x6L) ·
 [Releases](https://github.com/RohanPankaj/NBA-Prediction/releases)

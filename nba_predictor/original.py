@@ -1,7 +1,7 @@
 """The original 2021 model, rebuilt so it only sees information from before tip-off.
 
 One linear model per team predicts that team's points from the same inputs as
-Team-Prediction.ipynb (game duration, only known afterwards, is dropped).
+Team-Prediction.ipynb on the original branch (game duration, only known afterwards, is dropped).
 """
 import numpy as np
 import pandas as pd
