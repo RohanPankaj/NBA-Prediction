@@ -61,6 +61,7 @@ python -m experiments.league             # league-wide graph network
 python -m experiments.extra_factors      # form, streaks, motivation, shot quality and more
 python -m experiments.clean_data         # leaving out or capping unusual training games
 python -m experiments.starters
+python -m experiments.crowds             # attendance as a stand-in for ticket sales
 ```
 
 These need extra data. The first two need a file of past lines (see the top of `betting_lines.py`), the next two need
