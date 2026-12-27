@@ -61,6 +61,7 @@ python -m experiments.league             # league-wide graph network
 python -m experiments.extra_factors      # form, streaks, motivation, shot quality and more
 python -m experiments.clean_data         # leaving out or capping unusual training games
 python -m experiments.starters
+python -m experiments.losses
 python -m experiments.crowds             # attendance as a stand-in for ticket sales
 ```
 
