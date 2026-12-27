@@ -7,7 +7,7 @@
 Absences come from the NBA's official injury report (out or doubtful). For a team that
 is not on it yet, whoever was inactive last game is assumed to be out again.
 Once a team's starting lineup is confirmed, about 30 minutes before tip-off, its
-starters and inactive list are used instead.
+starters are used and its inactive list is added to the absences.
 ``injuries.json`` replaces the list for the teams it names: {"DEN": ["Nikola Jokic"]}.
 """
 import argparse
@@ -94,7 +94,10 @@ def predict(date, absences=None, confirmed=None):
     if unmatched:
         print(f"on the report but without any NBA game for that team since 2019: {unmatched}")
     confirmed = confirmed or {}
-    report |= {team: dict.fromkeys(inactive, 1.0) for team, (_, inactive) in confirmed.items()}
+    for team, (starters, inactive) in confirmed.items():
+        # a player can be ruled out and still be on the active list, so keep the injury report's names too
+        ruled_out = {pid: 1.0 for pid in {*report.get(team, ()), *inactive} - starters}
+        report[team] = ruled_out
     f, expected, nodes, edges = build_players(pd.concat([games, todo.drop(columns="tipoff_utc")], ignore_index=True), teams, players, report=report,
                                               starters={team: ids for team, (ids, _) in confirmed.items()})
     d = Data.make(f, teams, expected)

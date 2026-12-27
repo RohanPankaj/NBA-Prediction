@@ -19,7 +19,7 @@ it can be read. Later runs only fetch new games. Data is cached in `raw/`, which
 
 Absences are read from the NBA's official injury report. Teams that have not submitted one yet are assumed to be
 missing whoever was inactive last game. Once a team's starting lineup is confirmed, about 30 minutes before tip-off,
-its starters and inactive list are used instead, so run it again close to tip-off. To set a team's absences by hand:
+its starters are used and its inactive list is added to the absences, so run it again close to tip-off. To set a team's absences by hand:
 
 ```
 python -m nba_predictor.predict --injuries injuries.json   # {"DEN": ["Nikola Jokic"], "MIA": []}
