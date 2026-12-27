@@ -26,6 +26,9 @@ its starters are used and its inactive list is added to the absences, so run it 
 python -m nba_predictor.predict --injuries injuries.json   # {"DEN": ["Nikola Jokic"], "MIA": []}
 ```
 
+Each game in the output file also lists the points, rebounds and assists expected from every player likely to play
+10 minutes or more, with a range that should hold about 8 times in 10. Add `--no-players` to skip this and finish sooner.
+
 ## How it works
 
 | File | What it does |
@@ -39,6 +42,8 @@ python -m nba_predictor.predict --injuries injuries.json   # {"DEN": ["Nikola Jo
 | `nba_predictor/models.py` | All model types behind one interface |
 | `nba_predictor/players.py` | Player nodes and teammate links for the player-level models |
 | `nba_predictor/player_models.py` | Models that see only the expected players, including a graph network |
+| `nba_predictor/minutes.py` | Predicts each player's minutes from past games, the situation and the coach |
+| `nba_predictor/player_stats.py` | Predicts each player's points, rebounds and assists |
 | `nba_predictor/predict.py` | Trains the final blend and predicts a day's games |
 | `nba_predictor/league_graph.py` | A graph network over the whole league: players linked to teams, teams linked by past games |
 | `nba_predictor/stints.py`, `chemistry.py` | Who was on the floor together, from play-by-play, and ratings built on it |
@@ -57,6 +62,8 @@ python -m experiments.prepare_players
 python -m experiments.compare_players
 python -m experiments.minutes            # who plays, and for how long
 python -m experiments.better_minutes
+python -m experiments.player_stats       # points, rebounds and assists, against simple averages
+python -m experiments.travel_tenure      # distance from home, road trips, time with the team
 python -m experiments.scoring_shift
 python -m experiments.league             # league-wide graph network
 python -m experiments.extra_factors      # form, streaks, motivation, shot quality and more

@@ -34,7 +34,7 @@ def build(actions, box):
             stints.append([now - start, sorted(floor[0]), sorted(floor[1]), score[0] - start_score[0], score[1] - start_score[1]])
             for p in floor[0] | floor[1]:
                 played[p] = played.get(p, 0) + now - start
-        start, start_score = now, score.copy()
+            start, start_score = now, score.copy()  # points scored while the clock is stopped go to the next stretch
 
     offset, period = 0.0, 1
     for a in sorted(actions, key=lambda a: a["orderNumber"]):

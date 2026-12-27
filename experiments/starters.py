@@ -11,7 +11,7 @@ from scipy.special import expit
 
 from experiments.compare_players import load_players
 from experiments.extra_factors import blend_like_daily
-from experiments.minutes import COACH, ROLE, SITUATION
+from nba_predictor.minutes import COACH, ROLE, SITUATION
 from nba_predictor import parse
 from nba_predictor.evaluate import fit_scale
 from nba_predictor.fetch import RAW
