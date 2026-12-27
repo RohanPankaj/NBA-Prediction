@@ -244,11 +244,8 @@ def shot_features(games):
     return (h - a.reindex(h.index)).fillna(0.0)
 
 
-def main():
-    path = RAW / "extra_factors.parquet"
-    if not path.exists() or "--rebuild" in sys.argv:
-        extras().to_parquet(path)
-    extra = pd.read_parquet(path)
+def compare(extra, jobs):
+    """Score the daily blend with each job's (columns of ``extra``, kind of target) added; the first job is the baseline."""
     d, pl = load(), load_players()
     era = (d.f.season >= 2019).to_numpy()
     tf, tx = d.f[era].reset_index(drop=True), d.xm[era].to_numpy()
@@ -279,10 +276,6 @@ def main():
         return pd.concat(parts)
 
     f = d.f.set_index("game_id")
-    jobs = {"Daily blend": ([], "margin")} | {n: (c, "margin") for n, c in GROUPS.items()}
-    jobs["All of these together"] = (list(dict.fromkeys(c for v in GROUPS.values() for c in v)), "margin")
-    jobs["Trained on margins capped at 20"] = ([], "capped")
-    jobs["Trained on who won, not by how much"] = ([], "win")
     base = None
     rng = np.random.default_rng(0)
     for name, job in jobs.items():
@@ -300,6 +293,17 @@ def main():
             lo, hi = np.quantile(v[rng.integers(0, len(v), (2000, len(v)))].mean(1), [.025, .975])
             line += f" | {label}: winners {hit[s].mean():.4f} log loss {loss[s].mean():.4f} ({v.mean():+.4f}, {lo:+.4f} to {hi:+.4f}) margin {err[s].mean():.3f}"
         print(line, flush=True)
+
+
+def main():
+    path = RAW / "extra_factors.parquet"
+    if not path.exists() or "--rebuild" in sys.argv:
+        extras().to_parquet(path)
+    jobs = {"Daily blend": ([], "margin")} | {n: (c, "margin") for n, c in GROUPS.items()}
+    jobs["All of these together"] = (list(dict.fromkeys(c for v in GROUPS.values() for c in v)), "margin")
+    jobs["Trained on margins capped at 20"] = ([], "capped")
+    jobs["Trained on who won, not by how much"] = ([], "win")
+    compare(pd.read_parquet(path), jobs)
 
 
 if __name__ == "__main__":
