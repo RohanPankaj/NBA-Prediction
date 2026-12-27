@@ -31,7 +31,7 @@ from nba_api.stats.endpoints import (
 from nba_api.stats.library.http import NBAStatsHTTP
 
 OUT = Path(__file__).resolve().parent.parent / "raw" / "tracking"
-INTERVAL = 4.0  # seconds from the end of one request to the start of the next
+INTERVAL = 1.0  # seconds from the end of one request to the start of the next
 TIMEOUT = 60
 
 DEFENDER = {
