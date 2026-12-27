@@ -4,7 +4,6 @@ Splits the games with play-by-play in two, rates players in each half separately
 pair's margin beyond those ratings between the halves.
 """
 import numpy as np
-import pandas as pd
 
 from nba_predictor import parse
 from nba_predictor.chemistry import RIDGE, stints

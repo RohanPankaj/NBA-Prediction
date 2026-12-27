@@ -2,7 +2,7 @@
 import numpy as np
 import pandas as pd
 
-from .features import BALL, HALF_LIVES, SHOOT, STATS, STYLE, game_rates
+from .features import BALL, HALF_LIVES, SHOOT, STYLE, game_rates
 
 GAME_MARGIN = ["rtg_margin", "elo_p", "h2h_margin", "h2h_season_margin", "h2h_n", "home_court", "ref_home"]
 GAME_TOTAL = ["rtg_total", "exp_pace", "league_ortg", "league_pace", "ref_total", "ref_fta", "home_court"]
@@ -42,10 +42,6 @@ def design(f, target):
     for c in (GAME_MARGIN if target == "margin" else GAME_TOTAL) + GAME_BOTH:
         x[c] = f[c].astype(float)
     return x
-
-
-def columns_in(group, x):
-    return [c for c in GROUPS[group] if c in x.columns]
 
 
 def sequences(f, teams):

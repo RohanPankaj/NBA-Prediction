@@ -6,6 +6,8 @@
 
 Absences come from the NBA's official injury report (out or doubtful). For a team that
 is not on it yet, whoever was inactive last game is assumed to be out again.
+Once a team's starting lineup is confirmed, about 30 minutes before tip-off, its
+starters and inactive list are used instead.
 ``injuries.json`` replaces the list for the teams it names: {"DEN": ["Nikola Jokic"]}.
 """
 import argparse
@@ -19,7 +21,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit
 
-from . import features, fetch, injuries, parse
+from . import features, fetch, injuries, lineups, parse
 from .evaluate import scoring_shift
 from .models import MODELS, PLAYER_ERA, Data
 from .player_models import PLAYER_MODELS, PlayerData
@@ -79,7 +81,7 @@ def match_injuries(listed, players):
     return report, unmatched
 
 
-def predict(date, absences=None):
+def predict(date, absences=None, confirmed=None):
     games, teams, players = parse.load()
     games = games[games.date < date]
     teams, players = teams[teams.game_id.isin(games.game_id)], players[players.game_id.isin(games.game_id)]
@@ -91,8 +93,11 @@ def predict(date, absences=None):
     report, unmatched = match_injuries(absences or {}, players)
     if unmatched:
         print(f"on the report but without any NBA game for that team since 2019: {unmatched}")
-    f, lineups, nodes, edges = build_players(pd.concat([games, todo.drop(columns="tipoff_utc")], ignore_index=True), teams, players, report=report)
-    d = Data.make(f, teams, lineups)
+    confirmed = confirmed or {}
+    report |= {team: dict.fromkeys(inactive, 1.0) for team, (_, inactive) in confirmed.items()}
+    f, expected, nodes, edges = build_players(pd.concat([games, todo.drop(columns="tipoff_utc")], ignore_index=True), teams, players, report=report,
+                                              starters={team: ids for team, (ids, _) in confirmed.items()})
+    d = Data.make(f, teams, expected)
     te = f.game_id.isin(todo.game_id).to_numpy()
     tr = f.margin.notna().to_numpy()
     recent = (f.season >= PLAYER_ERA).to_numpy()
@@ -135,6 +140,7 @@ def predict(date, absences=None):
                 "home_win_probability": round(float(expit(player_margin[i] / BLEND["player_scale"])), 3),
             },
             "margin_range_across_models": [round(float(min(m[i] for m in each.values())), 1), round(float(max(m[i] for m in each.values())), 1)],
+            "lineups_confirmed": [t for t in (g.home, g.away) if t in confirmed],
             "assumed_out": {g.home: missing(g.home), g.away: missing(g.away)},
             **lines.get(g.game_id, {}),
         })
@@ -156,7 +162,9 @@ def main():
     if a.injuries:
         with open(a.injuries) as fh:
             absences |= json.load(fh)
-    preds = predict(a.date, absences)
+    confirmed = lineups.confirmed(a.date)
+    print(f"starting lineups confirmed: {', '.join(sorted(confirmed)) or 'none yet'}")
+    preds = predict(a.date, absences, confirmed)
     for p in preds:
         fav, prob = (p["home"], p["home_win_probability"]) if p["home_win_probability"] >= 0.5 else (p["away"], 1 - p["home_win_probability"])
         line = f"{p['away']} {p['away_score']:.0f} @ {p['home']} {p['home_score']:.0f}   {fav} {prob:.0%}"

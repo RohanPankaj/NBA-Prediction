@@ -10,9 +10,8 @@ from functools import lru_cache
 
 import numpy as np
 
-from .features import build
 from .fetch import RAW
-from .players import EDGE, NODE, K, PlayerReplay
+from .players import NODE, K, PlayerReplay
 
 FLOOR_NODE = [*NODE[:-1], "floor_rating", "floor_total", "floor_hours", NODE[-1]]
 RIDGE = 25.0  # in 48-minute games of floor time
@@ -116,8 +115,3 @@ class ChemistryReplay(PlayerReplay):
         for e in self.floor_pairs.values():
             e[0] *= 0.8
             e[1] *= 0.8
-
-
-def build_chemistry(games, teams, players, availability="known", report=None):
-    f, lineups = build(games, teams, players, availability, report, ChemistryReplay)
-    return f, lineups, np.stack(build.replay.nodes), np.stack(build.replay.edges)

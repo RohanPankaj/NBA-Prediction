@@ -18,7 +18,8 @@ The first run downloads every box score since 2019-20 and takes a while, because
 it can be read. Later runs only fetch new games. Data is cached in `raw/`, which is not committed.
 
 Absences are read from the NBA's official injury report. Teams that have not submitted one yet are assumed to be
-missing whoever was inactive last game. To set a team's absences by hand:
+missing whoever was inactive last game. Once a team's starting lineup is confirmed, about 30 minutes before tip-off,
+its starters and inactive list are used instead, so run it again close to tip-off. To set a team's absences by hand:
 
 ```
 python -m nba_predictor.predict --injuries injuries.json   # {"DEN": ["Nikola Jokic"], "MIA": []}
@@ -30,6 +31,7 @@ python -m nba_predictor.predict --injuries injuries.json   # {"DEN": ["Nikola Jo
 | --- | --- |
 | `nba_predictor/fetch.py` | Downloads box scores, the schedule and odds from cdn.nba.com |
 | `nba_predictor/injuries.py` | Reads the official injury report |
+| `nba_predictor/lineups.py` | Reads the confirmed starting lineups |
 | `nba_predictor/parse.py` | Turns them, and the 2009-2021 team logs in `data/`, into tables |
 | `nba_predictor/features.py` | Replays every game in date order to build features known before tip-off |
 | `nba_predictor/dataset.py` | Model inputs and the factor groups |
@@ -56,15 +58,21 @@ python -m experiments.minutes            # who plays, and for how long
 python -m experiments.better_minutes
 python -m experiments.scoring_shift
 python -m experiments.league             # league-wide graph network
+python -m experiments.extra_factors      # form, streaks, motivation, shot quality and more
+python -m experiments.clean_data         # leaving out or capping unusual training games
+python -m experiments.starters
 ```
 
-These need extra data. `betting_lines` needs a file of past lines (see its first lines), and the other two need
-play-by-play, which `python -m nba_predictor.stints` reads slowly:
+These need extra data. The first two need a file of past lines (see the top of `betting_lines.py`), the next two need
+play-by-play, which `python -m nba_predictor.stints` reads slowly, and the last needs past injury reports, from
+`python -m experiments.questionable download`:
 
 ```
 python -m experiments.betting_lines
+python -m experiments.confidence
 python -m experiments.substitutions
 python -m experiments.chemistry_check
+python -m experiments.questionable
 ```
 
 Run the tests with `python -m pytest`. They check that no feature can see a game's own result or anything after it.
