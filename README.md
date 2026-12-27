@@ -65,12 +65,19 @@ python -m experiments.minutes            # who plays, and for how long
 python -m experiments.better_minutes
 python -m experiments.player_stats       # points, rebounds and assists, against simple averages
 python -m experiments.travel_tenure      # distance from home, road trips, time with the team
+python -m experiments.ages               # birth dates and heights are read from Wikidata
+python -m experiments.heights
 python -m experiments.scoring_shift
 python -m experiments.league             # league-wide graph network
 python -m experiments.extra_factors      # form, streaks, motivation, shot quality and more
 python -m experiments.clean_data         # leaving out or capping unusual training games
 python -m experiments.starters
 python -m experiments.losses
+python -m experiments.combined           # small improvements put together; margin to win chance
+python -m experiments.end_to_end         # ratings, decay and minutes learned together by gradient descent
+python -m experiments.staged             # minutes, who uses the ball, shots, pace, then a simulated score
+python -m experiments.tune 60            # searches the rating settings for 60 minutes
+python -m experiments.tuned
 python -m experiments.crowds             # attendance as a stand-in for ticket sales
 ```
 
@@ -84,6 +91,9 @@ python -m experiments.confidence
 python -m experiments.substitutions
 python -m experiments.chemistry_check
 python -m experiments.questionable
+python -m experiments.possessions        # needs play-by-play
+python -m experiments.open_shots         # needs tracking data, from nba_predictor.tracking
+python -m experiments.passing
 ```
 
 Run the tests with `python -m pytest`. They check that no feature can see a game's own result or anything after it.

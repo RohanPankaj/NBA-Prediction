@@ -14,5 +14,6 @@ torch
 tabm
 rtdl_num_embeddings
 statsmodels
+optuna
 # tests
 pytest
