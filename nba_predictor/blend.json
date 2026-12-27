@@ -1,0 +1,14 @@
+{
+ "margin": {
+  "Ridge regression": 0.896,
+  "LightGBM": 0.044,
+  "XGBoost": 0.162
+ },
+ "total": {
+  "Ridge regression": 0.671,
+  "LightGBM": 0.329,
+  "XGBoost": 0.0
+ },
+ "scale": 7.651,
+ "total_mean": 226.93
+}
