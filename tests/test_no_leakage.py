@@ -97,3 +97,12 @@ def test_player_graph_ignores_own_result_and_links_teammates_symmetrically():
     np.testing.assert_array_equal(edges[k], edges2[k])
     assert edges[k].any()
     np.testing.assert_array_equal(edges, edges.swapaxes(2, 3))
+
+
+def test_a_tired_team_is_credited_before_ratings_learn():
+    g = {"home": "ATL", "away": "BOS", "home_pts": 100, "away_pts": 98}
+    ts = {"ATL": {"pts": 100}, "BOS": {"pts": 98}}
+    assert features.rested(g, ts, {"h_b2b": 0.0, "a_b2b": 0.0}) == (g, ts)
+    new, box = features.rested(g, ts, {"h_b2b": 0.0, "a_b2b": 1.0})
+    assert new["home_pts"] - new["away_pts"] == box["ATL"]["pts"] - box["BOS"]["pts"] < 2
+    assert new["home_pts"] + new["away_pts"] == 198 and g["home_pts"] == 100
