@@ -34,6 +34,12 @@ def minutes(value):
     return int(m[1] or 0) + float(m[2] or 0) / 60 if m else 0.0
 
 
+def available(p):
+    """Whether a player was available at tip-off. Box scores also call "ACTIVE" men who did not dress (DND) or were not with the team (NWT)."""
+    ruled_out = (p.get("notPlayingReason") or "").startswith(("DND_", "NWT_")) and not minutes(p["statistics"].get("minutes"))
+    return p["status"] == "ACTIVE" and not ruled_out
+
+
 def parse_live():
     games, teams, players = [], [], []
     for path in sorted((RAW / "box").glob("*.json.gz")):
@@ -62,7 +68,7 @@ def parse_live():
                 ps = p["statistics"]
                 players.append({
                     "game_id": gid, "team": t["teamTricode"], "player_id": p["personId"], "name": p["name"],
-                    "active": p["status"] == "ACTIVE", "reason": p.get("notPlayingReason"),
+                    "active": available(p), "reason": p.get("notPlayingReason"),
                     "starter": p["starter"] == "1", "min": minutes(ps.get("minutes")),
                     "pm": ps.get("plusMinusPoints", 0.0),
                     **{k: ps.get(v, 0) for k, v in CORE.items()},

@@ -18,8 +18,8 @@ python -m nba_predictor.predict --out-file predictions.json
 The first run downloads every box score since 2019-20 and takes a while, because the NBA's site limits how fast
 it can be read. Later runs only fetch new games. Data is cached in `raw/`, which is not committed.
 
-Absences are read from the NBA's official injury report. Teams that have not submitted one yet are assumed to be
-missing whoever was inactive last game. Once a team's starting lineup is confirmed, about 30 minutes before tip-off,
+Each game is predicted with 24 likely lineups and averaged. They are drawn from each player's chance of playing, which depends on
+his status on the NBA's official injury report, his recent absences and the schedule. Once a team's starting lineup is confirmed, about 30 minutes before tip-off,
 its starters are used and its inactive list is added to the absences, so run it again close to tip-off. To set a team's absences by hand:
 
 ```
@@ -35,6 +35,7 @@ Each game in the output file also lists the points, rebounds and assists expecte
 | --- | --- |
 | `nba_predictor/fetch.py` | Downloads box scores, the schedule and odds from cdn.nba.com |
 | `nba_predictor/injuries.py` | Reads the official injury report |
+| `nba_predictor/availability.py`, `chances.txt` | Each player's chance of playing, and the likely lineups drawn from it |
 | `nba_predictor/lineups.py` | Reads the confirmed starting lineups |
 | `nba_predictor/parse.py` | Turns them, and the 2009-2021 team logs in `data/`, into tables |
 | `nba_predictor/features.py` | Replays every game in date order to build features known before tip-off |
@@ -93,6 +94,7 @@ python -m experiments.confidence
 python -m experiments.substitutions
 python -m experiments.chemistry_check
 python -m experiments.questionable
+python -m experiments.morning            # chances of playing from 11 a.m. injury reports; first run it with `download`
 python -m experiments.possessions        # needs play-by-play
 python -m experiments.open_shots         # needs tracking data, from nba_predictor.tracking
 python -m experiments.passing
