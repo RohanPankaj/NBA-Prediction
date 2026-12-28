@@ -79,6 +79,7 @@ python -m experiments.staged             # minutes, who uses the ball, shots, pa
 python -m experiments.tune 60            # searches the rating settings for 60 minutes
 python -m experiments.tuned
 python -m experiments.fatigue            # crediting tired teams in past results
+python -m experiments.sitting_out        # who will sit out, before the injury report
 python -m experiments.crowds             # attendance as a stand-in for ticket sales
 ```
 
