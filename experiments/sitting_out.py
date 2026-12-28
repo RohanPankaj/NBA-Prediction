@@ -15,65 +15,26 @@ from experiments.combined import report
 from experiments.extra_factors import blend_like_daily
 from experiments.player_stats import compare as change
 from experiments.tune import tables
-from nba_predictor import features, players
+from nba_predictor import availability, features, players
 from nba_predictor.fetch import RAW
 from nba_predictor.minutes import ALL, predict
 from nba_predictor.player_models import PlayerData
 
 SEASONS = [2022, 2023, 2024, 2025, 2026]
-BASIC = ["out_last", "missed", "rate10", "rate40", "minutes", "recent", "last_min", "days", "games", "gap", "month", "playoffs", "changed"]
 SCHEDULE = ["b2b", "played_yesterday", "g7", "load", "home", "next_b2b", "age", "old_tired"]
+BASIC = [c for c in availability.HISTORY if c not in SCHEDULE]
 
 
 def table():
-    """One row per player listed by a team in its previous game, for its next game."""
+    """The daily predictor's table with ages and tomorrow's game added."""
     games, _, p = tables()
-    games = games.sort_values(["date", "game_id"])
-    dob = birthdays()
-    listed = {k: g for k, g in p.groupby(["game_id", "team"])}
-    schedule = {}
-    for g in games.itertuples():
-        for t in (g.home, g.away):
-            schedule.setdefault((t, g.season), []).append(g.date)
-    men, previous, rows = {}, {}, []
-    for g in games.itertuples():
-        for t in (g.home, g.away):
-            now = listed.get((g.game_id, t))
-            if now is None:
-                continue
-            active = dict(zip(now.player_id, now.active))
-            days = schedule[t, g.season]
-            at = days.index(g.date)
-            b2b = at > 0 and (g.date - days[at - 1]).days == 1
-            after = at + 1 < len(days) and (days[at + 1] - g.date).days == 1 and g.type == "regular"
-            for q, was_out in previous.get(t, {}).items():
-                m = men[q]
-                if m["n"] == 0:
-                    continue
-                gap = (g.date - m["last"]).days
-                age = (g.date - dob[q]).days / 365.25 if q in dob.index else np.nan
-                tired = b2b and gap == 1
-                rows.append((g.game_id, t, q, g.date, g.season, float(active.get(q, False)), q in active, was_out, m["missed"], m["r10"], m["r40"], m["min"], m["fast"], m["line"], gap,
-                             m["n"], (g.date - days[at - 1]).days if at else 9, (g.date.month - 10) % 12, g.type == "playoffs", m["changed"], b2b, tired, sum((g.date - d).days <= 7 for d in m["dates"]),
-                             sum(v for d, v in zip(m["dates"], m["mins"]) if (g.date - d).days <= 7), t == g.home, after, age, max(age - 27, 0) * tired))
-        for t in (g.home, g.away):
-            now = listed.get((g.game_id, t))
-            if now is None:
-                continue
-            previous[t] = dict(zip(now.player_id, ~now.active.to_numpy(bool)))
-            for q, on, mins in zip(now.player_id, now.active, now["min"]):
-                m = men.setdefault(q, {"n": 0, "missed": 0, "r10": 1., "r40": 1., "min": 0., "fast": 0., "line": 0., "last": g.date, "dates": [], "mins": [], "changed": 0., "team": t})
-                m["changed"] = float(m["team"] != t) if m["team"] != t else m["changed"] * .8
-                m["team"], m["missed"] = t, 0 if on else m["missed"] + 1
-                m["r10"] += (float(on) - m["r10"]) * .1
-                m["r40"] += (float(on) - m["r40"]) * .025
-                if mins >= 1:
-                    first = m["n"] == 0
-                    m["min"], m["fast"], m["line"] = mins if first else m["min"] + .08 * (mins - m["min"]), mins if first else m["fast"] + .3 * (mins - m["fast"]), mins
-                    m["n"], m["last"], m["dates"], m["mins"] = m["n"] + 1, g.date, [*m["dates"][-5:], g.date], [*m["mins"][-5:], mins]
-    c = ["game_id", "team", "player_id", "date", "season", "available", "listed", "out_last", "missed", "rate10", "rate40", "minutes", "recent", "last_min", "days", "games", "gap", "month", "playoffs", "changed",
-         "b2b", "played_yesterday", "g7", "load", "home", "next_b2b", "age", "old_tired"]
-    return pd.DataFrame(rows, columns=c)
+    t = availability.table(games, p)
+    t["age"] = (t.date - t.player_id.map(birthdays())).dt.days / 365.25
+    t["old_tired"] = (t.age - 27).clip(lower=0) * t.played_yesterday
+    days = pd.concat([games[["date", side]].set_axis(["date", "team"], axis=1) for side in ("home", "away")])
+    before = pd.MultiIndex.from_frame(days.assign(date=days.date - pd.Timedelta(days=1)))
+    t["next_b2b"] = pd.MultiIndex.from_frame(t[["date", "team"]]).isin(before)
+    return t
 
 
 def chance(job):

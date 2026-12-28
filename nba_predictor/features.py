@@ -226,8 +226,9 @@ class Replay:
         t = self.teams[code]
         if self.availability == "last" or listing is None:
             pool = [(pid, not out) for pid, out in t.roster.items()]
-            if listing is None and code in self.report:
-                ruled_out = {pid for pid, chance in self.report[code].items() if chance > 0.5}
+            report = self.report.get((self.game_id, code), self.report.get(code))  # for one game, or for all of a team's
+            if listing is None and report is not None:
+                ruled_out = {pid for pid, chance in report.items() if chance > 0.5}
                 pool = [(pid, pid not in ruled_out) for pid in {**t.roster, **dict.fromkeys(self.starters.get(code, ()))}]
         else:
             pool = [(p["player_id"], p["active"]) for p in listing]

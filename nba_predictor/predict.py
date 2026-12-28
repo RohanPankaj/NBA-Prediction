@@ -4,8 +4,9 @@
     python -m nba_predictor.predict --date 2026-12-28 --out-file predictions.json
     python -m nba_predictor.predict --injuries injuries.json
 
-Absences come from the NBA's official injury report (out or doubtful). For a team that
-is not on it yet, whoever was inactive last game is assumed to be out again.
+Who plays is uncertain until the lineups are out, so each game is predicted with many likely
+lineups and averaged. They are drawn from each player's chance of playing, which depends on his
+status on the NBA's official injury report, his recent absences and the schedule.
 Once a team's starting lineup is confirmed, about 30 minutes before tip-off, its
 starters are used and its inactive list is added to the absences.
 Each game also lists the points, rebounds and assists expected from every player likely to
@@ -23,12 +24,13 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit
 
-from . import features, fetch, injuries, lineups, minutes, parse, player_stats
+from . import availability, features, fetch, injuries, lineups, minutes, parse, player_stats
 from .evaluate import scoring_shift
 from .models import MODELS, PLAYER_ERA, Data
 from .player_models import PLAYER_MODELS, PlayerData
 from .players import build_players
 
+DRAWS = 24  # likely lineups to average over
 BLEND = json.loads((parse.ROOT / "nba_predictor" / "blend.json").read_text())
 
 
@@ -69,18 +71,29 @@ def upcoming(date):
 
 
 def match_injuries(listed, players):
+    """Player ids for the names on the report: {team: {player_id: status}}, and the names nobody matched."""
     latest = players.drop_duplicates(["player_id"], keep="last")
     ids = {(r.team, plain(r.name)): r.player_id for r in latest[["team", "name", "player_id"]].itertuples(index=False)}
     report, unmatched = {}, []
     for team, names in listed.items():
         report[team] = {}
-        for n in names:
+        for n, status in names.items():
             pid = ids.get((team, plain(n)))
             if pid is None:
                 unmatched.append(f"{team} {n}")
             else:
-                report[team][pid] = 1.0
+                report[team][pid] = status
     return report, unmatched
+
+
+def likely_lineups(todo, chance):
+    """Copies of the upcoming games, each with its own draw of who sits out: (games, {(game_id, team): {player_id: 1}})."""
+    copies = pd.concat([todo.assign(copy_of=todo.game_id, game_id=todo.game_id + f"-{k:02d}") for k in range(DRAWS)], ignore_index=True)
+    sits = {}
+    for i, ((game, team), men) in enumerate(sorted(chance.items())):
+        for k, plays in enumerate(availability.drawn(list(men.values()), DRAWS, seed=i)):
+            sits[f"{game}-{k:02d}", team] = {q: 1.0 for q, on in zip(men, plays) if not on}
+    return copies, sits
 
 
 def player_lines(games, teams, players, report):
@@ -110,19 +123,26 @@ def predict(date, absences=None, confirmed=None, with_players=True):
         return []
     order = games.reset_index().set_index("game_id")["index"]
     players = players.assign(o=players.game_id.map(order)).sort_values("o", kind="stable")
-    report, unmatched = match_injuries(absences or {}, players)
+    statuses, unmatched = match_injuries(absences or {}, players)
     if unmatched:
         print(f"on the report but without any NBA game for that team since 2019: {unmatched}")
     confirmed = confirmed or {}
+    tip = todo.set_index("game_id").tipoff_utc
+    todo = todo.drop(columns="tipoff_utc").assign(home_pts=np.nan, away_pts=np.nan)
+    every = pd.concat([games, todo], ignore_index=True)
+    chance = availability.chances(every, players, statuses)
+    report = {team: {q: 1.0 for q, status in men.items() if status in injuries.OUT} for team, men in statuses.items()}
     for team, (starters, inactive) in confirmed.items():
         # a player can be ruled out and still be on the active list, so keep the injury report's names too
-        ruled_out = {pid: 1.0 for pid in {*report.get(team, ()), *inactive} - starters}
-        report[team] = ruled_out
-    every = pd.concat([games, todo.drop(columns="tipoff_utc")], ignore_index=True)
-    f, expected, nodes, edges = build_players(every, teams, players, report=report,
+        report[team] = {pid: 1.0 for pid in {*report.get(team, ()), *inactive} - starters}
+        for (_, t), men in chance.items():
+            if t == team:
+                men |= {q: float(q not in report[team]) for q in men}
+    copies, sits = likely_lineups(todo, chance)
+    f, expected, nodes, edges = build_players(pd.concat([games, copies], ignore_index=True), teams, players, report=sits,
                                               starters={team: ids for team, (ids, _) in confirmed.items()})
     d = Data.make(f, teams, expected)
-    te = f.game_id.isin(todo.game_id).to_numpy()
+    te = f.game_id.isin(copies.game_id).to_numpy()
     tr = f.margin.notna().to_numpy()
     recent = (f.season >= PLAYER_ERA).to_numpy()
     graph = PlayerData(f[recent].reset_index(drop=True), nodes[recent], edges[recent])
@@ -145,17 +165,17 @@ def predict(date, absences=None, confirmed=None, with_players=True):
     player = next(n for n in BLEND["margin"] if n in PLAYER_MODELS)
     total, player_margin, player_total = shifted(blended), each[player], shifted(totals[player])
     lines = market_lines()
-    tip = todo.set_index("game_id").tipoff_utc
-    replay = features.build.replay
-    roster = replay.teams
+    usual = {q: p.min for q, p in features.build.replay.players.items() if p.min >= 15}
     names = players.drop_duplicates("player_id", keep="last").set_index("player_id").name
     stat_lines = player_lines(every, teams, players, report) if with_players else {}
+    copy_of = f.game_id[te].map(copies.set_index("game_id").copy_of).to_numpy()
+    average = lambda v: pd.Series(np.asarray(v, float)).groupby(copy_of).mean()
+    margin, total, player_margin, player_total = map(average, (margin, total, player_margin, player_total))
+    each = {n: average(m) for n, m in each.items()}
     out = []
-    for i, g in enumerate(f[te].itertuples()):
-        def missing(team):
-            ids = report[team] if team in report else [p for p, o in roster[team].roster.items() if o]
-            q = replay.players
-            return [names[p] for p in ids if p in q and q[p].min >= 15]
+    for g in todo.itertuples():
+        i = g.game_id
+        men = {team: {names[q]: round(float(c), 2) for q, c in chance.get((i, team), {}).items() if q in usual} for team in (g.home, g.away)}
         out.append({
             "game_id": g.game_id, "date": date, "tipoff_utc": tip[g.game_id], "home": g.home, "away": g.away,
             "home_score": round((total[i] + margin[i]) / 2, 1), "away_score": round((total[i] - margin[i]) / 2, 1),
@@ -167,7 +187,8 @@ def predict(date, absences=None, confirmed=None, with_players=True):
             },
             "margin_range_across_models": [round(float(min(m[i] for m in each.values())), 1), round(float(max(m[i] for m in each.values())), 1)],
             "lineups_confirmed": [t for t in (g.home, g.away) if t in confirmed],
-            "assumed_out": {g.home: missing(g.home), g.away: missing(g.away)},
+            "likely_out": {team: [n for n, c in m.items() if c < .5] for team, m in men.items()},
+            "uncertain": {team: {n: c for n, c in m.items() if .1 <= c <= .9} for team, m in men.items()},  # chance of playing
             "players": stat_lines.get(g.game_id, {}),
             **lines.get(g.game_id, {}),
         })
@@ -186,10 +207,10 @@ def main():
         print("download:", fetch.sync())
     published, absences, pending = injuries.official(a.date)
     print(f"injury report: {published:%b %d %I:%M %p} ET, not submitted: {', '.join(pending) or 'none'}" if published
-          else "no official injury report found, assuming last game's absences repeat")
+          else "no official injury report found, going by recent absences")
     if a.injuries:
         with open(a.injuries) as fh:
-            absences |= json.load(fh)
+            absences |= {team: dict.fromkeys(names, "Out") for team, names in json.load(fh).items()}
     confirmed = lineups.confirmed(a.date)
     print(f"starting lineups confirmed: {', '.join(sorted(confirmed)) or 'none yet'}")
     preds = predict(a.date, absences, confirmed, not a.no_players)

@@ -59,7 +59,7 @@ def read_rows(pdf):
 
 
 def parse_report(rows, date):
-    """Return ({team: [players out or doubtful]}, teams that have not submitted) for one game day."""
+    """Return ({team: {player: status}}, teams that have not submitted) for one game day."""
     day = datetime.fromisoformat(date).strftime("%m/%d/%Y")
     out, pending, on_day, team = {}, [], False, None
     for game_date, _, matchup, name, player, status, reason in rows:
@@ -68,15 +68,15 @@ def parse_report(rows, date):
         if name in CODES:
             team = CODES[name]
             if on_day:
-                out.setdefault(team, [])
+                out.setdefault(team, {})
         if not on_day or team is None:
             continue
         if "NOTYETSUBMITTED" in (player + status + reason).replace(" ", ""):
             out.pop(team, None)
             pending.append(team)
-        elif status in OUT and "," in player:
+        elif status in STATUSES and "," in player:
             last, first = player.split(",", 1)
-            out[team].append(f"{first} {last}")
+            out[team][f"{first} {last}"] = status
     return out, pending
 
 

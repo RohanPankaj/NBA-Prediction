@@ -12,9 +12,9 @@ ROWS = [
 ]
 
 
-def test_only_out_and_doubtful_players_on_the_day_count():
+def test_only_the_statuses_of_the_day_count():
     out, pending = parse_report(ROWS, "2026-12-27")
-    assert out == {"OKC": ["Alex Caruso", "Chet Holmgren"], "HOU": []}
+    assert out == {"OKC": {"Alex Caruso": "Out", "Chet Holmgren": "Doubtful"}, "HOU": {"Jabari SmithJr.": "Probable"}}
     assert pending == ["CHA"]
 
 
@@ -22,4 +22,4 @@ def test_names_match_across_accents_suffixes_and_spacing():
     assert plain("Jaime JaquezJr.") == plain("Jaime Jaquez Jr.")
     assert plain("Luka Dončić") == plain("Luka Doncic")
     players = pd.DataFrame({"team": ["GSW"], "name": ["Jimmy Butler III"], "player_id": [7]})
-    assert match_injuries({"GSW": ["Jimmy ButlerIII", "No One"]}, players) == ({"GSW": {7: 1.0}}, ["GSW No One"])
+    assert match_injuries({"GSW": {"Jimmy ButlerIII": "Out", "No One": "Out"}}, players) == ({"GSW": {7: "Out"}}, ["GSW No One"])
