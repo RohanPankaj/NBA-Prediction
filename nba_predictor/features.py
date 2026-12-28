@@ -171,6 +171,8 @@ REG_PRIOR = 0.66  # points of margin per point of box value, used as the regress
 # Fitted on seasons before 2022-23 (experiments/starters.py).
 STARTER_RULE = (-1.475, 0.991, 4.634, -1.723, 6.357, 0.054, 0.0255)
 BACK_TO_BACK = (1.9, 2.3)  # points it costs a home and an away team, estimated on seasons before 2022-23
+THREE_LUCK = 0.25  # share of a team's three-point luck taken back before ratings learn from a game (experiments/luck.py)
+THREE_DECAY, THREE_PRIOR = 0.985, 800  # its usual rate: how old games fade, and attempts at which it counts as much as the league's
 LINEUP_K = 9  # players kept per side for the lineup models
 LINEUP_DIM = 8
 
@@ -194,6 +196,8 @@ class Replay:
         self.game_id = None
         self.starters = {}  # team -> ids of the announced starters, for upcoming games
         self.use_starters = False  # also use the real starters of past games
+        self.threes = defaultdict(lambda: np.zeros(2))  # team -> decayed threes (made, attempted)
+        self.league_threes = np.array([700.0, 2000.0])
 
     def team(self, code):
         if code not in self.teams:
@@ -356,6 +360,17 @@ class Replay:
         return row
 
     # ---------- state updates ----------
+    def without_luck(self, g, ts):
+        """The game with part of each team's three-point luck taken out: threes made beyond its own usual rate."""
+        rate, extra = self.league_threes[0] / self.league_threes[1], {}
+        for t in (g["home"], g["away"]):
+            shots, (made, tried) = np.array([ts[t]["fg3m"], ts[t]["fg3a"]], float), self.threes[t]
+            if np.isfinite(shots).all():
+                extra[t] = 3 * THREE_LUCK * (shots[0] - shots[1] * (made + THREE_PRIOR * rate) / (tried + THREE_PRIOR))
+                self.threes[t] = THREE_DECAY * self.threes[t] + shots
+                self.league_threes = 0.999 * self.league_threes + shots
+        return with_points_added(g, ts, -extra.get(g["home"], 0.0), -extra.get(g["away"], 0.0))
+
     def update(self, g, ts, listing, row):
         h, a = g["home"], g["away"]
         H, A = self.teams[h], self.teams[a]
@@ -463,15 +478,17 @@ def mark_neutral(games):
     return games
 
 
+def with_points_added(g, ts, home, away):
+    h, a = g["home"], g["away"]
+    return (g | {"home_pts": g["home_pts"] + home, "away_pts": g["away_pts"] + away},
+            ts | {h: ts[h] | {"pts": ts[h]["pts"] + home}, a: ts[a] | {"pts": ts[a]["pts"] + away}})
+
+
 def rested(g, ts, row):
     """The game as it would likely have ended had nobody played the day before, for the ratings to learn from."""
     home, away = BACK_TO_BACK
     edge = (away * row["a_b2b"] - home * row["h_b2b"]) / 2  # half of what the schedule gave the home side
-    if not edge:
-        return g, ts
-    h, a = g["home"], g["away"]
-    return (g | {"home_pts": g["home_pts"] - edge, "away_pts": g["away_pts"] + edge},
-            ts | {h: ts[h] | {"pts": ts[h]["pts"] - edge}, a: ts[a] | {"pts": ts[a]["pts"] + edge}})
+    return with_points_added(g, ts, -edge, edge) if edge else (g, ts)
 
 
 def build(games, teams, players, availability="known", report=None, replay=Replay, minutes=None, starters=None):
@@ -501,7 +518,7 @@ def build(games, teams, players, availability="known", report=None, replay=Repla
         rows = [rp.add(g, ls.get(g["game_id"])) for g in recs]
         for g, row in zip(recs, rows):
             if g["game_id"] in ts:
-                rp.update(*rested(g, ts[g["game_id"]], row), ls.get(g["game_id"]), row)
+                rp.update(*rested(*rp.without_luck(g, ts[g["game_id"]]), row), ls.get(g["game_id"]), row)
     out = games.merge(pd.DataFrame(rp.rows), on="game_id", validate="1:1")
     out["margin"] = out.home_pts - out.away_pts
     out["total"] = out.home_pts + out.away_pts
