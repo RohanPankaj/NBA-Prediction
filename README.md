@@ -94,6 +94,7 @@ python -m experiments.questionable
 python -m experiments.possessions        # needs play-by-play
 python -m experiments.open_shots         # needs tracking data, from nba_predictor.tracking
 python -m experiments.passing
+python -m experiments.pass_network
 ```
 
 Run the tests with `python -m pytest`. They check that no feature can see a game's own result or anything after it.
