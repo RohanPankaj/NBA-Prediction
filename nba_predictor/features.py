@@ -8,10 +8,12 @@ from collections import defaultdict, deque
 
 import numpy as np
 import pandas as pd
+from scipy.linalg import solve
+from scipy.sparse import csr_matrix
 
 HALF_LIVES = {"s": 4, "m": 12, "l": 35}  # games: hot streak, month, season
-CARRY = 0.5  # share of a team's rating kept over the summer
-HOME_ADV_ELO = 55.0
+CARRY = 0.21  # share of a team's rating kept over the summer
+HOME_ADV_ELO = 57.0
 
 ARENAS = {  # latitude, longitude, hours from Eastern, altitude in 1000 ft
     "ATL": (33.76, -84.40, 0, 1.0), "BKN": (40.68, -73.97, 0, 0), "BOS": (42.37, -71.06, 0, 0),
@@ -96,6 +98,11 @@ class Player:
         self.last, self.games, self.team, self.starts = None, 0, None, 0.0
 
 
+def game_weight(age):
+    """How much a game played so many days ago counts in the player regression: a power law."""
+    return 1 / (1 + age / REG_HALF_LIFE)
+
+
 class PlayerRegression:
     """Ridge regression of game margins (and totals) on who played how many minutes.
 
@@ -119,19 +126,18 @@ class PlayerRegression:
         cols = np.unique(np.concatenate([g[1] for g in self.games]))
         pos = np.full(len(self.index), -1)
         pos[cols] = np.arange(len(cols))
-        a = np.zeros((len(self.games), len(cols)))
-        for i, g in enumerate(self.games):
-            a[i, pos[g[1]]] = g[2]
+        counts = [len(g[1]) for g in self.games]
+        a = csr_matrix((np.concatenate([g[2] for g in self.games]), pos[np.concatenate([g[1] for g in self.games])], np.r_[0, np.cumsum(counts)]),
+                       shape=(len(self.games), len(cols)))
         age = np.array([(date - g[0]).days for g in self.games])
-        w = 0.5 ** (age / REG_HALF_LIFE)
+        w = game_weight(age)
         ym, yt = np.array([g[3] for g in self.games]), np.array([g[4] for g in self.games])
         b0 = np.array([prior.get(j, 0.0) for j in cols])
         ident = np.eye(len(cols)) * REG_LAMBDA
-        aw = a * w[:, None]
-        bm = b0 + np.linalg.solve(a.T @ aw + ident, aw.T @ (ym - a @ b0))
-        u, uw = np.abs(a), np.abs(aw)
+        bm = b0 + solve((a.T @ a.multiply(w[:, None]).tocsr()).toarray() + ident, a.T @ (w * (ym - a @ b0)), assume_a="pos")
+        u = abs(a)
         yt = yt - np.average(yt, weights=w)
-        bt = np.linalg.solve(u.T @ uw + ident, uw.T @ (yt - 0))
+        bt = solve((u.T @ u.multiply(w[:, None]).tocsr()).toarray() + ident, u.T @ (w * yt), assume_a="pos")
         self.margin, self.total = dict(zip(cols, bm)), dict(zip(cols, bt))
 
     def value(self, pid):
@@ -146,14 +152,20 @@ def game_score(p):
             + 0.3 * p["dreb"] + p["stl"] + 0.7 * p["ast"] + 0.7 * p["blk"] - 0.4 * p["pf"] - p["tov"])
 
 
-REPL_BOX = -3.0  # replacement-level box value per 36 relative to league average
-SHRINK_MIN = 250  # minutes of evidence at which a player counts half himself, half replacement
-RAPM_RATE = 0.03  # learning rate of the lineup-adjusted plus-minus rating
-TEAM_RATE = 0.05  # learning rate of the opponent-adjusted team ratings
-EVIDENCE_DECAY = 0.985
-REG_LAMBDA = 12.0  # ridge penalty of the game-level player regression
-REG_HALF_LIFE = 600.0  # days
-REG_PRIOR = 0.3  # points of margin per point of box value, used as the regression's prior
+# The settings below, TEAM_RATE, CARRY, HOME_ADV_ELO and those in players.py were chosen by experiments/tune.py on
+# 2021-22 to 2024-25, as the middle of its twelve best tries.
+REPL_BOX = -5.66  # replacement-level box value per 36 relative to league average
+SHRINK_MIN = 135  # minutes of evidence at which a player counts half himself, half replacement
+RAPM_RATE = 0.0122  # learning rate of the lineup-adjusted plus-minus rating
+TEAM_RATE = 0.107  # learning rate of the opponent-adjusted team ratings
+EVIDENCE_DECAY = 0.983
+REG_LAMBDA = 11.3  # ridge penalty of the game-level player regression
+REG_HALF_LIFE = 506.0  # days at which a game counts half
+PLAYER_CARRY = 0.72  # share of a player's evidence kept from one season to the next
+RAPM_CARRY = 0.97
+MINUTES_RATE, RECENT_MINUTES_RATE = 0.2, 0.335  # learning rates of a player's usual and recent minutes
+RECENT_MINUTES_SHARE = 0.88
+REG_PRIOR = 0.66  # points of margin per point of box value, used as the regression's prior
 # expected minutes once the starters are known: weights of a constant, usual minutes, starting, usual share of starts,
 # the difference of those two, that difference times usual minutes, and the usual minutes of regular starters benched.
 # Fitted on seasons before 2022-23 (experiments/starters.py).
@@ -196,8 +208,8 @@ class Replay:
             t.dfn *= CARRY
             t.season_games = 0
         for p in self.players.values():
-            p.poss *= 0.7
-            p.rapm *= 0.85
+            p.poss *= PLAYER_CARRY
+            p.rapm *= RAPM_CARRY
 
     def fit_players(self, date):
         prior = {}
@@ -230,7 +242,7 @@ class Replay:
             days = (date - p.last).days
             # evidence-weighted shrinkage toward replacement level
             w = p.poss / (p.poss + SHRINK_MIN)
-            rec = (0.5 * p.min + 0.5 * p.recent_min, w * p.box + (1 - w) * REPL_BOX, w * p.pm - (1 - w) * 1.0,
+            rec = ((1 - RECENT_MINUTES_SHARE) * p.min + RECENT_MINUTES_SHARE * p.recent_min, w * p.box + (1 - w) * REPL_BOX, w * p.pm - (1 - w) * 1.0,
                    p.rapm, p.usage, min(days, 60) / 30, *(self.reg.value(pid) or (REPL_BOX * REG_PRIOR, 0.0)))
             (avail if active else out).append(rec + ((pid,) if active else (days,)))
         starters = self.starters.get(code) if listing is None else {p["player_id"] for p in listing if p["starter"]} if self.use_starters else None
@@ -429,8 +441,8 @@ class Replay:
                 q.rapm += RAPM_RATE * sgn * err * share
                 use = (p["fga"] + 0.44 * p["fta"] + p["tov"]) / use_team * tot / (5 * p["min"])
                 q.usage = use if q.games == 0 else q.usage + 0.08 * (use - q.usage)
-                q.min = m if q.games == 0 else q.min + 0.08 * (m - q.min)
-                q.recent_min = m if q.games == 0 else q.recent_min + 0.3 * (m - q.recent_min)
+                q.min = m if q.games == 0 else q.min + MINUTES_RATE * (m - q.min)
+                q.recent_min = m if q.games == 0 else q.recent_min + RECENT_MINUTES_RATE * (m - q.recent_min)
                 q.starts += 0.16 * (bool(p.get("starter")) - q.starts)
                 q.games += 1
                 q.last, q.team = g["date"], code
@@ -450,7 +462,10 @@ def mark_neutral(games):
 
 
 def build(games, teams, players, availability="known", report=None, replay=Replay, minutes=None, starters=None):
-    """Return (features, lineups). Games without a score are treated as upcoming."""
+    """Return (features, lineups). Games without a score are treated as upcoming.
+
+    starters: "actual" uses the real starters of past games; a dict gives those announced for upcoming ones, by team.
+    """
     games = mark_neutral(games.sort_values(["date", "game_id"], ignore_index=True))
     if "refs" not in games:
         games["refs"] = np.nan

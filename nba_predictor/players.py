@@ -15,7 +15,9 @@ NODE = ["minutes", *RATES, "true_shooting", "usage", "box", "plus_minus", "margi
         "start_share", "days_out", "experience", "present"]
 EDGE = ["games_together", "shared_minutes", "synergy"]
 CONTEXT = ["home_court", "playoffs", "no_fans", "h_b2b", "a_b2b", "h_rest", "a_rest", "h_g7", "a_g7", "h_travel", "a_travel"]
-RATE_MINUTES = 400  # minutes of evidence at which a player's own rate counts as much as the league's
+RATE_MINUTES = 100  # minutes of evidence at which a player's own rate counts as much as the league's
+RATE_DECAY = 0.993  # per game, of the evidence on a player's own rates
+RATE_CARRY = 0.64  # share kept from one season to the next
 SYNERGY_WEIGHT = 8.0  # games of shared time at which a pair's record counts half
 
 
@@ -77,14 +79,14 @@ class PlayerReplay(Replay):
                 x = np.array([p["min"], *(p[k] for k in RATES), float(p["starter"]), 1.0]) if "starter" in p else \
                     np.array([p["min"], *(p[k] for k in RATES), 0.0, 1.0])
                 old = self.rates.get(p["player_id"])
-                self.rates[p["player_id"]] = x if old is None else old * 0.985 + x
+                self.rates[p["player_id"]] = x if old is None else old * RATE_DECAY + x
                 self.league = self.league * 0.99995 + 0.00005 * x[:13] * 36 / 24
         super().update_players(g, listing, margin, row)
 
     def new_season(self, season):
         super().new_season(season)
         for r in self.rates.values():
-            r *= 0.7
+            r *= RATE_CARRY
         for e in self.pairs.values():
             e[1] *= 0.7
             e[2] *= 0.7
