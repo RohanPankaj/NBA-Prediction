@@ -43,7 +43,8 @@ Each game in the output file also lists the points, rebounds and assists expecte
 | `nba_predictor/models.py` | All model types behind one interface |
 | `nba_predictor/players.py` | Player nodes and teammate links for the player-level models |
 | `nba_predictor/player_models.py` | Models that see only the expected players, including a graph network |
-| `nba_predictor/minutes.py` | Predicts each player's minutes from past games, the situation and the coach |
+| `nba_predictor/minutes.py` | Inputs on each player's role, the situation and the coach, and a first minutes model |
+| `nba_predictor/rotations.py` | Predicts the minutes of a whole team at once, used for the player stats |
 | `nba_predictor/player_stats.py` | Predicts each player's points, rebounds and assists |
 | `nba_predictor/predict.py` | Trains the final blend and predicts a day's games |
 | `nba_predictor/league_graph.py` | A graph network over the whole league: players linked to teams, teams linked by past games |
@@ -64,6 +65,7 @@ python -m experiments.prepare_players
 python -m experiments.compare_players
 python -m experiments.minutes            # who plays, and for how long
 python -m experiments.better_minutes
+python -m experiments.rotations          # the whole team's minutes at once; add "train" to rebuild rotations.npz
 python -m experiments.player_stats       # points, rebounds and assists, against simple averages
 python -m experiments.travel_tenure      # distance from home, road trips, time with the team
 python -m experiments.ages               # birth dates and heights are read from Wikidata
