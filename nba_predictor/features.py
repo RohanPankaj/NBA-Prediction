@@ -170,6 +170,7 @@ REG_PRIOR = 0.66  # points of margin per point of box value, used as the regress
 # the difference of those two, that difference times usual minutes, and the usual minutes of regular starters benched.
 # Fitted on seasons before 2022-23 (experiments/starters.py).
 STARTER_RULE = (-1.475, 0.991, 4.634, -1.723, 6.357, 0.054, 0.0255)
+BACK_TO_BACK = (1.9, 2.3)  # points it costs a home and an away team, estimated on seasons before 2022-23
 LINEUP_K = 9  # players kept per side for the lineup models
 LINEUP_DIM = 8
 
@@ -461,6 +462,17 @@ def mark_neutral(games):
     return games
 
 
+def rested(g, ts, row):
+    """The game as it would likely have ended had nobody played the day before, for the ratings to learn from."""
+    home, away = BACK_TO_BACK
+    edge = (away * row["a_b2b"] - home * row["h_b2b"]) / 2  # half of what the schedule gave the home side
+    if not edge:
+        return g, ts
+    h, a = g["home"], g["away"]
+    return (g | {"home_pts": g["home_pts"] - edge, "away_pts": g["away_pts"] + edge},
+            ts | {h: ts[h] | {"pts": ts[h]["pts"] - edge}, a: ts[a] | {"pts": ts[a]["pts"] + edge}})
+
+
 def build(games, teams, players, availability="known", report=None, replay=Replay, minutes=None, starters=None):
     """Return (features, lineups). Games without a score are treated as upcoming.
 
@@ -488,7 +500,7 @@ def build(games, teams, players, availability="known", report=None, replay=Repla
         rows = [rp.add(g, ls.get(g["game_id"])) for g in recs]
         for g, row in zip(recs, rows):
             if g["game_id"] in ts:
-                rp.update(g, ts[g["game_id"]], ls.get(g["game_id"]), row)
+                rp.update(*rested(g, ts[g["game_id"]], row), ls.get(g["game_id"]), row)
     out = games.merge(pd.DataFrame(rp.rows), on="game_id", validate="1:1")
     out["margin"] = out.home_pts - out.away_pts
     out["total"] = out.home_pts + out.away_pts
