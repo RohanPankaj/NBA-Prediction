@@ -83,6 +83,7 @@ python -m experiments.tune 60            # searches the rating settings for 60 m
 python -m experiments.tuned
 python -m experiments.fatigue            # crediting tired teams in past results
 python -m experiments.luck               # three-point luck in past results, settled lineups
+python -m experiments.stat_weights       # starting the weights of the stats from known values
 python -m experiments.long_training      # the neural networks for 100 epochs, about an hour
 python -m experiments.sitting_out        # who will sit out, before the injury report
 python -m experiments.crowds             # attendance as a stand-in for ticket sales
