@@ -64,7 +64,7 @@ def inputs(t):
 
 def fit(t):
     from lightgbm import LGBMClassifier
-    m = LGBMClassifier(n_estimators=300, learning_rate=.03, num_leaves=15, min_child_samples=100, subsample=.7, subsample_freq=1, colsample_bytree=.8, reg_lambda=10, n_jobs=1, verbose=-1)
+    m = LGBMClassifier(n_estimators=300, learning_rate=.1, num_leaves=15, min_child_samples=100, subsample=.7, subsample_freq=1, colsample_bytree=.8, reg_lambda=10, n_jobs=1, verbose=-1)
     return m.fit(inputs(t), t.available, sample_weight=np.where(t.status.isin(STATUS), 1., .3))
 
 

@@ -106,3 +106,12 @@ def test_a_tired_team_is_credited_before_ratings_learn():
     new, box = features.rested(g, ts, {"h_b2b": 0.0, "a_b2b": 1.0})
     assert new["home_pts"] - new["away_pts"] == box["ATL"]["pts"] - box["BOS"]["pts"] < 2
     assert new["home_pts"] + new["away_pts"] == 198 and g["home_pts"] == 100
+
+
+def test_a_hot_shooting_night_is_partly_taken_back():
+    rp = features.Replay()
+    box = lambda made: {"fg3m": made, "fg3a": 40, "pts": 110}
+    g, usual = {"home": "ATL", "away": "BOS", "home_pts": 110, "away_pts": 110}, box(14)
+    new, ts = rp.without_luck(g, {"ATL": box(24), "BOS": usual})
+    assert abs(new["home_pts"] - (110 - 3 * features.THREE_LUCK * 10)) < .01 and new["home_pts"] == ts["ATL"]["pts"]
+    assert abs(new["away_pts"] - 110) < .01 and g["home_pts"] == 110

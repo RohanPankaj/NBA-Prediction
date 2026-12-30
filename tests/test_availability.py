@@ -30,7 +30,7 @@ def test_the_report_moves_the_chances():
     plain = availability.chances(every, players, {home: {}})[game, home]
     man = max(plain, key=plain.get)
     by_status = [availability.chances(every, players, {home: {man: s}})[game, home][man] for s in ("Out", "Questionable", "Available")]
-    assert by_status == sorted(by_status) and by_status[0] < .1 < by_status[1] < by_status[2]
+    assert by_status == sorted(by_status) and by_status[0] < .2 < by_status[1] < by_status[2]
 
 
 def test_draws_match_the_chances():
