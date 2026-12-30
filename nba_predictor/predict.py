@@ -24,7 +24,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit
 
-from . import availability, features, fetch, injuries, lineups, minutes, parse, player_stats
+from . import availability, features, fetch, injuries, lineups, minutes, parse, player_stats, rotations
 from .evaluate import scoring_shift
 from .models import MODELS, PLAYER_ERA, Data
 from .player_models import PLAYER_MODELS, PlayerData
@@ -96,10 +96,13 @@ def likely_lineups(todo, chance):
     return copies, sits
 
 
-def player_lines(games, teams, players, report):
+def player_lines(games, teams, players, report, starters):
     """Expected stats, if they play, of everyone available in the games without a score: game -> team -> players by minutes."""
-    m, f = minutes.table(games, teams, players, report)
-    m["model_minutes"] = minutes.predict(m)
+    m, missing, f = rotations.table(games, teams, players, report, starters)
+    now = m.season.max()
+    # the stat models learn from past seasons' minutes as they would have been predicted at the time, before the starters were known
+    past = m.assign(starting=np.nan)
+    m["model_minutes"] = pd.concat([*(rotations.trees(past, s) for s in range(minutes.FIRST_TRAINED, now)), rotations.predict(m, missing, now)])
     t = player_stats.table(games, players, m[m.season >= minutes.FIRST_TRAINED], f)
     todo = t.game_id.isin(games.game_id[games.home_pts.isna()])
     season = t.season[todo].iloc[0]
@@ -167,7 +170,7 @@ def predict(date, absences=None, confirmed=None, with_players=True):
     lines = market_lines()
     usual = {q: p.min for q, p in features.build.replay.players.items() if p.min >= 15}
     names = players.drop_duplicates("player_id", keep="last").set_index("player_id").name
-    stat_lines = player_lines(every, teams, players, report) if with_players else {}
+    stat_lines = player_lines(every, teams, players, report, {t: ids for t, (ids, _) in confirmed.items()}) if with_players else {}
     copy_of = f.game_id[te].map(copies.set_index("game_id").copy_of).to_numpy()
     average = lambda v: pd.Series(np.asarray(v, float)).groupby(copy_of).mean()
     margin, total, player_margin, player_total = map(average, (margin, total, player_margin, player_total))

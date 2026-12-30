@@ -69,7 +69,7 @@ def parse_live():
                 players.append({
                     "game_id": gid, "team": t["teamTricode"], "player_id": p["personId"], "name": p["name"],
                     "active": available(p), "reason": p.get("notPlayingReason"),
-                    "starter": p["starter"] == "1", "min": minutes(ps.get("minutes")),
+                    "starter": p["starter"] == "1", "position": p.get("position"), "min": minutes(ps.get("minutes")),
                     "pm": ps.get("plusMinusPoints", 0.0),
                     **{k: ps.get(v, 0) for k, v in CORE.items()},
                 })
